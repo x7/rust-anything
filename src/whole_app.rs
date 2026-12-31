@@ -103,7 +103,7 @@ fn framework_pattern(lang: Lang) -> Option<&'static str> {
             r"\bNestFactory\.create(?:Microservice)?(?:<[^(]*>)?\(|(?:=>?|\breturn|\bdefault)\s*(?:await\s+)?[Ff]astify(?:<[^(]*>)?\(|\bHapi\.server\(|(?:=>?|\breturn|\bdefault)\s*polka\(|\bnew Polka\(|(?:=>?|\breturn|\bdefault)\s*(?:await\s+)?feathers\(|\bsails\.lift\("
         }
         Lang::Go => {
-            r"\b(?:gin\.(?:Default|New)|echo\.New|fiber\.New|iris\.(?:Default|New)|grpc\.NewServer|chi\.New(?:Router|Mux)|mux\.NewRouter|rest\.MustNewServer|buffalo\.New|martini\.(?:Classic|New)|httprouter\.New|macaron\.(?:Classic|New)|kratos\.New)\("
+            r"\b(?:gin\.(?:Default|New)|echo\.New|fiber\.New|iris\.(?:Default|New)|grpc\.NewServer|chi\.New(?:Router|Mux)|mux\.NewRouter|rest\.MustNewServer|buffalo\.New|martini\.(?:Classic|New)|httprouter\.New|macaron\.(?:Classic|New)|kratos\.New|kitex\.NewServer)\("
         }
         Lang::Python => {
             r"\b(?:Starlette|Litestar|Quart|Sanic|falcon\.(?:asgi\.)?App|falcon\.API)\(|\bBottle\(\)|\bNinjaAPI\(|\bweb\.Application\(|\bcherrypy\.quickstart\(|\.make_wsgi_app\("
@@ -2679,6 +2679,21 @@ extra = { callable = "demo.extra:main", extras = ["x"] }
             let plan = whole_app(&dir, &report);
             std::fs::remove_dir_all(&dir).unwrap();
             assert_eq!(plan.shape, shape, "{start}: {:?}", plan.entry_points);
+        }
+    }
+
+    #[test]
+    fn a_kitex_server_is_a_server() {
+        for (call, shape) in [
+            ("kitex.NewServer()", "server"),
+            ("other.NewServer()", "cli"),
+        ] {
+            let main = format!("package main\n\nfunc main() {{\n\ta := {call}\n\t_ = a\n}}\n");
+            let dir = repo(&[("main.go", &main)]);
+            let report = crate::analyze::analyze_lang(&dir, Lang::Go).unwrap();
+            let plan = whole_app(&dir, &report);
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(plan.shape, shape, "{call}: {:?}", plan.entry_points);
         }
     }
 
