@@ -114,7 +114,9 @@ fn framework_pattern(lang: Lang) -> Option<&'static str> {
         Lang::Java | Lang::Kotlin => {
             r"\b(?:Javalin\.create\(|Micronaut\.run\(|Quarkus\.(?:run\(\s*(?:\*?\w+\s*)?\)|waitForExit\()|Jooby\.runApp\(|\bextends Jooby\b|spark\.Spark\b|\bSpark\.(?:get|post|put|delete|port)\(|RatpackServer\.(?:start|of)\(|WebServer\.builder\(|Vertx\.vertx\(|Undertow\.builder\()"
         }
-        Lang::Php => r"Swoole\\Http\\Server|\bAppFactory::create(?:FromContainer)?\(",
+        Lang::Php => {
+            r"Swoole\\Http\\Server|\bAppFactory::create(?:FromContainer)?\(|Workerman\\Worker"
+        }
         _ => return None,
     })
 }
@@ -2810,6 +2812,23 @@ extra = { callable = "demo.extra:main", extras = ["x"] }
             let plan = whole_app(&dir, &report);
             std::fs::remove_dir_all(&dir).unwrap();
             assert_eq!(plan.shape, shape, "{code}: {:?}", plan.entry_points);
+        }
+    }
+
+    #[test]
+    fn a_workerman_worker_is_a_server() {
+        for (text, shape) in [
+            (
+                "<?php\n$worker = new Workerman\\Worker(\"http://0.0.0.0:2345\");\nWorker::runAll();\n",
+                "server",
+            ),
+            ("<?php\necho \"ok\";\n", "library"),
+        ] {
+            let dir = repo(&[("server.php", text)]);
+            let report = crate::analyze::analyze_lang(&dir, Lang::Php).unwrap();
+            let plan = whole_app(&dir, &report);
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(plan.shape, shape, "{text}: {:?}", plan.entry_points);
         }
     }
 
