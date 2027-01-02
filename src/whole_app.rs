@@ -681,7 +681,8 @@ fn code_entries(root: &Path, report: &Report) -> Vec<EntryPoint> {
     files.sort();
     files.dedup();
     let mut out = Vec::new();
-    for file in files {
+    let mut tomcat_packages = None;
+    for &file in &files {
         // Go requires UTF-8 (`analyze` reads Go sources strictly and warns "unable to read …
         // as UTF-8"); other languages are decoded the same way `analyze` decodes them.
         let text = if report.language == Lang::Go {
@@ -695,17 +696,23 @@ fn code_entries(root: &Path, report: &Report) -> Vec<EntryPoint> {
         let code = crate::lang::effects::blank(report.language, &text);
         let line_of = |at: usize| text[..at].matches('\n').count() + 1;
         if report.language == Lang::Java && code.contains("Tomcat") {
-            static IMPORT: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
             static NEW: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-            if IMPORT
-                .get_or_init(|| {
-                    Regex::new(r"\bimport\s+org\.apache\.catalina\.startup\.(?:Tomcat|\*)\s*;")
-                        .unwrap()
+            if let Some(m) = NEW
+                .get_or_init(|| Regex::new(r"\bnew\s+Tomcat\s*\(").unwrap())
+                .find(&code)
+                && crate::lang::java::imports_apache_tomcat(&text, || {
+                    let packages = tomcat_packages.get_or_insert_with(|| {
+                        files
+                            .iter()
+                            .filter_map(|path| {
+                                let other = read_code(root, path);
+                                crate::lang::java::declares_tomcat(&other, true)
+                                    .then(|| crate::lang::java::package_name(&other))
+                            })
+                            .collect::<BTreeSet<_>>()
+                    });
+                    packages.contains(&crate::lang::java::package_name(&text))
                 })
-                .is_match(&code)
-                && let Some(m) = NEW
-                    .get_or_init(|| Regex::new(r"\bnew\s+Tomcat\s*\(").unwrap())
-                    .find(&code)
             {
                 out.push(EntryPoint {
                     kind: "server",
@@ -2171,8 +2178,38 @@ extra = { callable = "demo.extra:main", extras = ["x"] }
     }
 
     #[test]
+    fn a_package_type_shadows_a_tomcat_wildcard_import() {
+        let dir = repo(&[
+            (
+                "src/main/java/demo/App.java",
+                "package demo;\nimport org.apache.catalina.startup.*;\npublic class App { public static void main(String[] args) { new Tomcat(); } }",
+            ),
+            (
+                "src/main/java/demo/Tomcat.java",
+                "package demo;\npublic class Tomcat {}",
+            ),
+        ]);
+        let report = crate::analyze::analyze_lang(&dir, Lang::Java).unwrap();
+        let plan = whole_app(&dir, &report);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(plan.shape, "cli", "{:?}", plan.entry_points);
+    }
+
+    #[test]
     fn an_embedded_tomcat_is_a_server() {
         for (start, shape) in [
+            (
+                "import org.apache.catalina.startup.*;\nclass Tomcat {}\npublic class App { public static void main(String[] args) { new Tomcat(); } }",
+                "cli",
+            ),
+            (
+                "import org.apache.catalina.startup.*;\nimport demo.Tomcat;\npublic class App { public static void main(String[] args) { new Tomcat(); } }",
+                "cli",
+            ),
+            (
+                "import org.apache.catalina.startup.*;\npublic class App { public static void main(String[] args) { new Tomcat(); } }",
+                "server",
+            ),
             (
                 "class Tomcat {}\npublic class App { public static void main(String[] args) { new Tomcat(); } }",
                 "cli",

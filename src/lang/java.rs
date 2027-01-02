@@ -1193,6 +1193,55 @@ fn split_top(text: &str) -> Vec<String> {
     out
 }
 
+/// A type declared in the current file shadows an on-demand import.
+pub(crate) fn declares_tomcat(source: &str, top_level_only: bool) -> bool {
+    if !source.contains("Tomcat") {
+        return false;
+    }
+    let Some(tree) = syntax::parse(&language(), source) else {
+        return false;
+    };
+    let mut declared = false;
+    syntax::walk(tree.root_node(), |node| {
+        if matches!(
+            node.kind(),
+            "class_declaration"
+                | "record_declaration"
+                | "enum_declaration"
+                | "interface_declaration"
+        ) && (!top_level_only || node.parent() == Some(tree.root_node()))
+            && node
+                .child_by_field_name("name")
+                .is_some_and(|name| text(name, source) == "Tomcat")
+        {
+            declared = true;
+        }
+    });
+    declared
+}
+
+/// Resolve explicit imports before package-local types and wildcard imports.
+pub(crate) fn imports_apache_tomcat(source: &str, package_shadows: impl FnOnce() -> bool) -> bool {
+    let Some(tree) = syntax::parse(&language(), source) else {
+        return false;
+    };
+    if declares_tomcat(source, false) {
+        return false;
+    }
+    let mut wildcard = false;
+    for node in named_children(tree.root_node())
+        .into_iter()
+        .filter(|node| node.kind() == "import_declaration")
+    {
+        let path = import_spec(node, source);
+        if path.ends_with(".Tomcat") {
+            return path == "org.apache.catalina.startup.Tomcat";
+        }
+        wildcard |= path == "org.apache.catalina.startup.*";
+    }
+    wildcard && !package_shadows()
+}
+
 /// The `package` of a Java file.
 pub fn package_name(source: &str) -> Option<String> {
     let tree = syntax::parse(&language(), source)?;
