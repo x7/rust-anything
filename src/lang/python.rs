@@ -4209,13 +4209,27 @@ pub fn dataclass_types(source: &str) -> Vec<crate::ts::exports::LocalType> {
     out
 }
 
-/// These machine reads need a real module binding in addition to the
+/// A call to the framework constructor, including aliases, with lexical
+/// bindings resolved by the same walk used to classify imported functions.
+pub(crate) fn robyn_constructor(source: &str) -> Option<usize> {
+    let tree = parse(source)?;
+    let mut first = None;
+    visit_imported_uses(tree.root_node(), source, HashMap::new(), |node, target| {
+        if target == "robyn.Robyn" && node.kind() == "call" {
+            first = Some(first.unwrap_or(usize::MAX).min(node.start_byte()));
+        }
+    });
+    first
+}
+
+/// These calls and machine reads need a real module binding in addition to the
 /// matching spelling. The same rule applies during scanning and bridging.
 pub(super) fn requires_import(name: &str) -> bool {
     super::effects::python_clock_read(name)
         || matches!(
             name,
-            "time.tzname"
+            "robyn.Robyn"
+                | "time.tzname"
                 | "time.timezone"
                 | "time.altzone"
                 | "time.daylight"

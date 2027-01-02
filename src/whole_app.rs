@@ -106,7 +106,7 @@ fn framework_pattern(lang: Lang) -> Option<&'static str> {
             r"\b(?:gin\.(?:Default|New)|echo\.New|fiber\.New|iris\.(?:Default|New)|grpc\.NewServer|chi\.New(?:Router|Mux)|mux\.NewRouter|rest\.MustNewServer|buffalo\.New|martini\.(?:Classic|New)|httprouter\.New|macaron\.(?:Classic|New)|kratos\.New)\("
         }
         Lang::Python => {
-            r"\b(?:Starlette|Litestar|Quart|Sanic|falcon\.(?:asgi\.)?App|falcon\.API)\(|\bBottle\(\)|\bNinjaAPI\(|\bweb\.Application\(|\bcherrypy\.quickstart\(|\.make_wsgi_app\(|\bdash\.Dash\(|\bDash\(\s*__name__\b|@hug\.(?:get|post|put|patch|delete|get_post|http|call)\(|\bhug\.API\([^()]*\)\.http\b|(?m)(?:^|[=(:,;\[{])[ \t]*(?:robyn\.)?Robyn\s*\("
+            r"\b(?:Starlette|Litestar|Quart|Sanic|falcon\.(?:asgi\.)?App|falcon\.API)\(|\bBottle\(\)|\bNinjaAPI\(|\bweb\.Application\(|\bcherrypy\.quickstart\(|\.make_wsgi_app\(|\bdash\.Dash\(|\bDash\(\s*__name__\b|@hug\.(?:get|post|put|patch|delete|get_post|http|call)\(|\bhug\.API\([^()]*\)\.http\b"
         }
         Lang::Ruby => {
             r#"(?m)^require\s+["']sinatra["']|Grape::API|^\s*class\s+[\w:]+\s*<\s*Roda\s*(?:$|[;#])|Hanami::Application|^\s*class\s+[\w:]+\s*<\s*Hanami::App\s*(?:$|[;#])"#
@@ -689,6 +689,19 @@ fn code_entries(root: &Path, report: &Report) -> Vec<EntryPoint> {
         } else {
             read_code(root, file)
         };
+        if report.language == Lang::Python
+            && text.contains("robyn")
+            && let Some(at) = crate::lang::python::robyn_constructor(&text)
+        {
+            let line = text[..at].matches('\n').count() + 1;
+            out.push(EntryPoint {
+                kind: "server",
+                path: file.clone(),
+                name: None,
+                evidence: format!("`robyn.Robyn` at {file}:{line}"),
+            });
+            continue;
+        }
         // Blank comments and string contents while keeping byte offsets and line breaks, then
         // reject a regex match that starts in a blanked region. The raw text still supplies the
         // match, so patterns that name a string literal (`if __name__ == "__main__"`) still work.
@@ -2081,6 +2094,18 @@ extra = { callable = "demo.extra:main", extras = ["x"] }
             (
                 "from robyn import Robyn\napps = [Robyn(__file__)]\n",
                 "server",
+            ),
+            ("class Robyn: pass\nvalue = Robyn()\n", "library"),
+            ("from local import Robyn\nvalue = Robyn()\n", "library"),
+            (
+                "from robyn import Robyn as App\napp = App(__file__)\n",
+                "server",
+            ),
+            ("import robyn as r\napp = r.Robyn(__file__)\n", "server"),
+            ("import robyn\napp = robyn.Robyn(__file__)\n", "server"),
+            (
+                "from robyn import Robyn\nclass Robyn: pass\nvalue = Robyn()\n",
+                "library",
             ),
             ("class Robyn(Base):\n    pass\n", "library"),
             ("from robyn import Robyn\napp = Robyn(__file__)\n", "server"),
