@@ -694,14 +694,19 @@ fn code_entries(root: &Path, report: &Report) -> Vec<EntryPoint> {
         // match, so patterns that name a string literal (`if __name__ == "__main__"`) still work.
         let code = crate::lang::effects::blank(report.language, &text);
         let beego_web = if report.language == Lang::Go && code.contains("Run") {
-            crate::lang::go::beego_web_binding(&text).and_then(|web| {
-                let other = framework.as_ref()?.as_str();
-                Regex::new(&format!(
-                    r"{other}|\b{}\s*\.\s*Run\s*\(",
-                    regex::escape(&web)
-                ))
-                .ok()
-            })
+            let bindings = crate::lang::go::beego_web_bindings(&text);
+            framework
+                .as_ref()
+                .filter(|_| !bindings.is_empty())
+                .and_then(|pattern| {
+                    let other = pattern.as_str();
+                    let names = bindings
+                        .iter()
+                        .map(|name| regex::escape(name))
+                        .collect::<Vec<_>>()
+                        .join("|");
+                    Regex::new(&format!(r"{other}|\b(?:{names})\s*\.\s*Run\s*\(")).ok()
+                })
         } else {
             None
         };
@@ -2119,6 +2124,16 @@ extra = { callable = "demo.extra:main", extras = ["x"] }
             (
                 "site \"github.com/beego/beego/v2/server/web\"",
                 "site.Run()",
+                "server",
+            ),
+            (
+                "(\nweb \"github.com/beego/beego/v2/server/web\"\nsite \"github.com/beego/beego/v2/server/web\"\n)",
+                "_ = site.Run; web.Run()",
+                "server",
+            ),
+            (
+                "(\nweb \"github.com/beego/beego/v2/server/web\"\nsite \"github.com/beego/beego/v2/server/web\"\n)",
+                "_ = web.Run; site.Run()",
                 "server",
             ),
             ("\"example.org/web\"", "web.Run()", "cli"),
