@@ -112,7 +112,7 @@ fn framework_pattern(lang: Lang) -> Option<&'static str> {
             r#"(?m)^require\s+["']sinatra["']|Grape::API|^\s*class\s+[\w:]+\s*<\s*Roda\s*(?:$|[;#])|Hanami::Application|^\s*class\s+[\w:]+\s*<\s*Hanami::App\s*(?:$|[;#])"#
         }
         Lang::Java | Lang::Kotlin => {
-            r"\b(?:Javalin\.create\(|Micronaut\.run\(|Quarkus\.(?:run\(\s*(?:\*?\w+\s*)?\)|waitForExit\()|Jooby\.runApp\(|\bextends Jooby\b|spark\.Spark\b|\bSpark\.(?:get|post|put|delete|port)\(|RatpackServer\.(?:start|of)\(|WebServer\.builder\(|Vertx\.vertx\(|Undertow\.builder\()|\bnew\s+(?:org\.apache\.catalina\.startup\.)?Tomcat\s*\(|\bTomcat\s*\(\s*\)\s*\.start\s*\("
+            r"\b(?:Javalin\.create\(|Micronaut\.run\(|Quarkus\.(?:run\(\s*(?:\*?\w+\s*)?\)|waitForExit\()|Jooby\.runApp\(|\bextends Jooby\b|spark\.Spark\b|\bSpark\.(?:get|post|put|delete|port)\(|RatpackServer\.(?:start|of)\(|WebServer\.builder\(|Vertx\.vertx\(|Undertow\.builder\()|\bnew\s+org\.apache\.catalina\.startup\.Tomcat\s*\("
         }
         Lang::Php => r"Swoole\\Http\\Server|\bAppFactory::create(?:FromContainer)?\(",
         _ => return None,
@@ -694,6 +694,28 @@ fn code_entries(root: &Path, report: &Report) -> Vec<EntryPoint> {
         // match, so patterns that name a string literal (`if __name__ == "__main__"`) still work.
         let code = crate::lang::effects::blank(report.language, &text);
         let line_of = |at: usize| text[..at].matches('\n').count() + 1;
+        if report.language == Lang::Java && code.contains("Tomcat") {
+            static IMPORT: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+            static NEW: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+            if IMPORT
+                .get_or_init(|| {
+                    Regex::new(r"\bimport\s+org\.apache\.catalina\.startup\.(?:Tomcat|\*)\s*;")
+                        .unwrap()
+                })
+                .is_match(&code)
+                && let Some(m) = NEW
+                    .get_or_init(|| Regex::new(r"\bnew\s+Tomcat\s*\(").unwrap())
+                    .find(&code)
+            {
+                out.push(EntryPoint {
+                    kind: "server",
+                    path: file.clone(),
+                    name: None,
+                    evidence: format!("`{}` at {file}:{}", m.as_str().trim(), line_of(m.start())),
+                });
+                continue;
+            }
+        }
         if report.language == Lang::Go && !code.contains("package main") {
             continue;
         }
@@ -2151,6 +2173,10 @@ extra = { callable = "demo.extra:main", extras = ["x"] }
     #[test]
     fn an_embedded_tomcat_is_a_server() {
         for (start, shape) in [
+            (
+                "class Tomcat {}\npublic class App { public static void main(String[] args) { new Tomcat(); } }",
+                "cli",
+            ),
             (
                 "public class App { public static void main(String[] args) { new org.apache.catalina.startup.Tomcat(); } }",
                 "server",
