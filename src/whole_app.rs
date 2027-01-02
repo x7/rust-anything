@@ -106,7 +106,7 @@ fn framework_pattern(lang: Lang) -> Option<&'static str> {
             r"\b(?:gin\.(?:Default|New)|echo\.New|fiber\.New|iris\.(?:Default|New)|grpc\.NewServer|chi\.New(?:Router|Mux)|mux\.NewRouter|rest\.MustNewServer|buffalo\.New|martini\.(?:Classic|New)|httprouter\.New|macaron\.(?:Classic|New)|kratos\.New)\("
         }
         Lang::Python => {
-            r"\b(?:Starlette|Litestar|Quart|Sanic|falcon\.(?:asgi\.)?App|falcon\.API)\(|\bBottle\(\)|\bNinjaAPI\(|\bweb\.Application\(|\bcherrypy\.quickstart\(|\.make_wsgi_app\(|\bdash\.Dash\(|\bDash\(\s*__name__\b|@hug\.(?:get|post|put|patch|delete|get_post|http|call)\(|\bhug\.API\([^()]*\)\.http\b|(?m)(?:^|[=(:,;])[ \t]*(?:robyn\.)?Robyn\s*\("
+            r"\b(?:Starlette|Litestar|Quart|Sanic|falcon\.(?:asgi\.)?App|falcon\.API)\(|\bBottle\(\)|\bNinjaAPI\(|\bweb\.Application\(|\bcherrypy\.quickstart\(|\.make_wsgi_app\(|\bdash\.Dash\(|\bDash\(\s*__name__\b|@hug\.(?:get|post|put|patch|delete|get_post|http|call)\(|\bhug\.API\([^()]*\)\.http\b|(?m)(?:^|[=(:,;\[{])[ \t]*(?:robyn\.)?Robyn\s*\("
         }
         Lang::Ruby => {
             r#"(?m)^require\s+["']sinatra["']|Grape::API|^\s*class\s+[\w:]+\s*<\s*Roda\s*(?:$|[;#])|Hanami::Application|^\s*class\s+[\w:]+\s*<\s*Hanami::App\s*(?:$|[;#])"#
@@ -2076,6 +2076,10 @@ extra = { callable = "demo.extra:main", extras = ["x"] }
         for (code, shape) in [
             (
                 "from robyn import Robyn\napp = (\n    # Construct app:\n    Robyn(__file__)\n)\n",
+                "server",
+            ),
+            (
+                "from robyn import Robyn\napps = [Robyn(__file__)]\n",
                 "server",
             ),
             ("class Robyn(Base):\n    pass\n", "library"),
